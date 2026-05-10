@@ -1,0 +1,1118 @@
+import { useState, useReducer } from "react";
+
+const FONT = `@import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');`;
+
+const C = {
+  bg:'#06090a', panel:'#0c1215', bd:'#1a2a30',
+  gold:'#c8a020', green:'#4ade80', text:'#b0ccd0',
+  muted:'#3a6070', red:'#c04040', blue:'#4080b0', purple:'#8060c0',
+};
+function B(col, full) {
+  return { background:'transparent', border:`2px solid ${col}`, color:col,
+    padding: full ? '8px' : '6px 10px', cursor:'pointer',
+    fontFamily:"'Press Start 2P',monospace", fontSize:'8px', borderRadius:'2px',
+    width: full ? '100%' : undefined };
+}
+
+// ─── WORLD MAP ────────────────────────────────────────────────────────────────
+const WORLD_NODES = {
+  village:       { x:375, y:268, label:'Village',       em:'🏠', type:'village'  },
+  mylos:         { x:275, y:252, label:'Mill',           em:'⚙️',  type:'inner'    },
+  parekklisi:    { x:468, y:218, label:'Chapel',         em:'⛪',  type:'inner'    },
+  velandia:      { x:248, y:158, label:'Great Oak',      em:'🌳', type:'junction' },
+  gef_mylou:     { x:165, y:225, label:'Mill Bridge',    em:'🌉', type:'junction' },
+  gef_voreios:   { x:315, y:138, label:'North Bridge',   em:'🌉', type:'junction' },
+  pigadi:        { x:425, y:132, label:'Old Well',       em:'🪣', type:'junction' },
+  gef_anat:      { x:500, y:168, label:'East Bridge',    em:'🌉', type:'junction' },
+  paratiritirio: { x:548, y:208, label:'Watchtower',     em:'🗼', type:'junction' },
+  gef_lofon:     { x:545, y:325, label:'Hill Bridge',    em:'🌉', type:'junction' },
+  gef_notia:     { x:452, y:398, label:'South Bridge',   em:'🌉', type:'junction' },
+  petrinoxo:     { x:295, y:428, label:'Stone Shrine',   em:'⛩️',  type:'junction' },
+  kalyva:        { x:175, y:342, label:'Wood Hut',       em:'🪵', type:'junction' },
+  nw:{ x:12,  y:12,  label:'', em:'', type:'corner' },
+  n1:{ x:248, y:12,  label:'', em:'', type:'border' },
+  n2:{ x:425, y:12,  label:'', em:'', type:'border' },
+  ne:{ x:748, y:12,  label:'', em:'', type:'corner' },
+  e1:{ x:748, y:208, label:'', em:'', type:'border' },
+  e2:{ x:748, y:398, label:'', em:'', type:'border' },
+  se:{ x:748, y:548, label:'', em:'', type:'corner' },
+  s1:{ x:452, y:548, label:'', em:'', type:'border' },
+  s2:{ x:175, y:548, label:'', em:'', type:'border' },
+  sw:{ x:12,  y:548, label:'', em:'', type:'corner' },
+  w1:{ x:12,  y:342, label:'', em:'', type:'border' },
+  w2:{ x:12,  y:225, label:'', em:'', type:'border' },
+  lk1:{ x:72, y:318, label:'', em:'', type:'lake' },
+  lk2:{ x:158,y:475, label:'', em:'', type:'lake' },
+};
+
+const WORLD_EDGES = [
+  ['village','mylos'],['mylos','gef_mylou'],['mylos','kalyva'],
+  ['village','parekklisi'],['parekklisi','gef_anat'],
+  ['gef_mylou','velandia'],['velandia','gef_voreios'],['gef_voreios','pigadi'],
+  ['pigadi','gef_anat'],['gef_anat','paratiritirio'],
+  ['paratiritirio','gef_lofon'],['gef_lofon','gef_notia'],
+  ['gef_notia','petrinoxo'],['petrinoxo','kalyva'],['kalyva','gef_mylou'],
+  ['velandia','n1'],['nw','n1'],['n1','n2'],['pigadi','n2'],['n2','ne'],
+  ['ne','e1'],['paratiritirio','e1'],['e1','e2'],
+  ['gef_notia','e2'],['e2','se'],['se','s1'],['petrinoxo','s1'],['s1','s2'],
+  ['s2','lk2'],['lk2','kalyva'],['sw','s2'],['sw','w1'],
+  ['kalyva','lk1'],['lk1','w1'],['w1','w2'],['gef_mylou','w2'],['w2','nw'],
+];
+
+const WORLD_ADJ = {};
+WORLD_EDGES.forEach(([a,b])=>{
+  (WORLD_ADJ[a]=WORLD_ADJ[a]||new Set()).add(b);
+  (WORLD_ADJ[b]=WORLD_ADJ[b]||new Set()).add(a);
+});
+
+const REGION_VERTS = {
+  bor_drymos:  ['n1','n2','pigadi','gef_voreios','velandia'],
+  anat_drym:   ['n2','ne','e1','paratiritirio','gef_anat','pigadi'],
+  anat_lofoi:  ['e1','e2','gef_notia','gef_lofon','paratiritirio'],
+  not_farangi: ['e2','se','s1','petrinoxo','gef_notia'],
+  not_pediada: ['petrinoxo','s1','s2','lk2','kalyva'],
+  eli:         ['gef_mylou','kalyva','lk1','w1','w2'],
+};
+
+const WORLD_REGIONS = [
+  { id:'gkremoi',     label:'Cliffs',        em:'⛰️', fill:'#5a4c3c', deco:true,
+    points:'12,12 248,12 248,158 200,188 165,225 85,215 12,225' },
+  { id:'bor_drymos',  label:'North Forest',  em:'🌲', fill:'#2e5c32', deco:false,
+    points:'248,12 335,5 425,12 425,132 355,144 315,138 268,150 248,158 244,95' },
+  { id:'anat_drym',   label:'East Forest',   em:'🌲', fill:'#3a6c3e', deco:false,
+    points:'425,12 590,5 748,12 748,208 548,208 495,172 500,168 425,132' },
+  { id:'anat_lofoi',  label:'East Hills',    em:'🗻', fill:'#5a6a40', deco:false,
+    points:'748,208 748,310 748,398 452,398 505,348 545,325 570,268 548,208' },
+  { id:'not_farangi', label:'South Gorge',   em:'🏔️', fill:'#5a4828', deco:false,
+    points:'748,398 748,548 620,548 452,548 295,428 372,408 452,398' },
+  { id:'not_pediada', label:'South Plains',  em:'🌿', fill:'#6a7838', deco:false,
+    points:'295,428 372,408 452,548 320,548 175,548 152,482 158,475 175,342 218,382' },
+  { id:'limni',       label:'Lake',           em:'🌊', fill:'#1a4c72', deco:true,
+    points:'12,548 175,548 152,482 158,475 175,342 72,318 12,342' },
+  { id:'eli',         label:'Marshes',        em:'🌫️', fill:'#2e4a28', deco:false,
+    points:'165,225 200,188 248,158 268,150 244,220 175,342 218,382 175,342 72,318 12,342 12,225 85,215' },
+];
+
+// ─── MONSTER TYPES ────────────────────────────────────────────────────────────
+const MONSTER_TYPES = {
+  vlychas:   { name:'Vlychas',    em:'🐺', color:'#a06030', awareness:2, gold:50,  xp:30,  fame:5,  strength:1, courage:3, failureWeights:{ flee:0.25, return:0.45, injure:0.20, breakWeapon:0.10 } },
+  skiomorfo: { name:'Skiomorfo',  em:'🦇', color:'#8040a0', awareness:3, gold:120, xp:80,  fame:15, strength:2, courage:1, failureWeights:{ flee:0.50, return:0.25, injure:0.15, breakWeapon:0.10 } },
+  varkolakas:{ name:'Varkolakas', em:'👁️', color:'#c04040', awareness:4, gold:250, xp:200, fame:40, strength:4, courage:4, failureWeights:{ flee:0.10, return:0.10, injure:0.40, breakWeapon:0.40 } },
+};
+
+const WEAPONS = {
+  net:    { name:'Net',          em:'🕸️', captureMods:{ vlychas:0.50, skiomorfo:0.70, varkolakas:0.05 } },
+  trap:   { name:'Iron Trap',    em:'⚙️', captureMods:{ vlychas:0.65, skiomorfo:0.40, varkolakas:0.20 } },
+  lure:   { name:'Lure',         em:'🍖', captureMods:{ vlychas:0.75, skiomorfo:0.25, varkolakas:0.15 } },
+  silver: { name:'Silver Trap',  em:'⚗️', captureMods:{ vlychas:0.40, skiomorfo:0.55, varkolakas:0.60 } },
+};
+
+// ─── GLOBAL MONSTER GRAPHS ────────────────────────────────────────────────────
+const MONSTER_GLOBAL_GRAPHS = {
+  vlychas: {
+    nodes: {
+      VA1:{ region:'bor_drymos',  hexCol:2, hexRow:2 },
+      VA2:{ region:'bor_drymos',  hexCol:5, hexRow:3 },
+      VA3:{ region:'anat_drym',   hexCol:2, hexRow:1 },
+      VA4:{ region:'anat_drym',   hexCol:5, hexRow:2 },
+      VA5:{ region:'anat_lofoi',  hexCol:5, hexRow:2 },
+      VA6:{ region:'not_farangi', hexCol:5, hexRow:2 },
+      VA7:{ region:'not_pediada', hexCol:4, hexRow:3 },
+      VA8:{ region:'eli',         hexCol:4, hexRow:3 },
+    },
+    edges: [
+      { id:'VA_e1', from:'VA1', to:'VA2', crossesPlayerEdge:['velandia','gef_voreios'], dir:'SE' },
+      { id:'VA_e2', from:'VA2', to:'VA3', crossesPlayerEdge:['pigadi','n2'],            dir:'E'  },
+      { id:'VA_e3', from:'VA3', to:'VA4', crossesPlayerEdge:['n2','ne'],               dir:'SE' },
+      { id:'VA_e4', from:'VA4', to:'VA5', crossesPlayerEdge:['paratiritirio','e1'],    dir:'S'  },
+      { id:'VA_e5', from:'VA5', to:'VA6', crossesPlayerEdge:['gef_lofon','gef_notia'],dir:'S'  },
+      { id:'VA_e6', from:'VA6', to:'VA7', crossesPlayerEdge:['gef_notia','petrinoxo'],dir:'W'  },
+      { id:'VA_e7', from:'VA7', to:'VA8', crossesPlayerEdge:['petrinoxo','kalyva'],   dir:'W'  },
+      { id:'VA_e8', from:'VA8', to:'VA1', crossesPlayerEdge:['gef_mylou','velandia'], dir:'N'  },
+      { id:'VA_xN1',from:'VA1', to:null,  crossesPlayerEdge:['velandia','n1'],  exitMap:true },
+      { id:'VA_xN2',from:'VA2', to:null,  crossesPlayerEdge:['n1','n2'],        exitMap:true },
+      { id:'VA_xE', from:'VA4', to:null,  crossesPlayerEdge:['ne','e1'],        exitMap:true },
+      { id:'VA_xW', from:'VA8', to:null,  crossesPlayerEdge:['w1','w2'],        exitMap:true },
+    ],
+    choices:{ VA1:['VA_e1','VA_xN1'], VA2:['VA_e2','VA_xN2'], VA3:['VA_e3'], VA4:['VA_e4','VA_xE'], VA5:['VA_e5'], VA6:['VA_e6'], VA7:['VA_e7'], VA8:['VA_e8','VA_xW'] },
+  },
+  skiomorfo: {
+    nodes: {
+      SK1:{ region:'eli',         hexCol:2, hexRow:2 },
+      SK2:{ region:'bor_drymos',  hexCol:2, hexRow:3 },
+      SK3:{ region:'bor_drymos',  hexCol:6, hexRow:1 },
+      SK4:{ region:'anat_drym',   hexCol:3, hexRow:2 },
+      SK5:{ region:'anat_lofoi',  hexCol:4, hexRow:3 },
+      SK6:{ region:'not_farangi', hexCol:4, hexRow:4 },
+      SK7:{ region:'not_pediada', hexCol:3, hexRow:3 },
+      SK8:{ region:'eli',         hexCol:4, hexRow:4 },
+    },
+    edges: [
+      { id:'SK_e1', from:'SK1', to:'SK2', crossesPlayerEdge:['gef_mylou','velandia'],      dir:'N' },
+      { id:'SK_e2', from:'SK2', to:'SK3', crossesPlayerEdge:['gef_voreios','pigadi'],      dir:'N' },
+      { id:'SK_e3', from:'SK3', to:'SK4', crossesPlayerEdge:['pigadi','n2'],               dir:'E' },
+      { id:'SK_e4', from:'SK4', to:'SK5', crossesPlayerEdge:['paratiritirio','gef_lofon'], dir:'S' },
+      { id:'SK_e5', from:'SK5', to:'SK6', crossesPlayerEdge:['gef_lofon','gef_notia'],    dir:'S' },
+      { id:'SK_e6', from:'SK6', to:'SK7', crossesPlayerEdge:['gef_notia','petrinoxo'],    dir:'W' },
+      { id:'SK_e7', from:'SK7', to:'SK8', crossesPlayerEdge:['petrinoxo','kalyva'],       dir:'W' },
+      { id:'SK_e8', from:'SK8', to:'SK1', crossesPlayerEdge:['kalyva','lk1'],             dir:'N' },
+      { id:'SK_xW', from:'SK1', to:null,  crossesPlayerEdge:['w1','w2'],  exitMap:true },
+      { id:'SK_xN', from:'SK3', to:null,  crossesPlayerEdge:['n1','n2'],  exitMap:true },
+      { id:'SK_xNE',from:'SK4', to:null,  crossesPlayerEdge:['ne','e1'],  exitMap:true },
+      { id:'SK_xSE',from:'SK6', to:null,  crossesPlayerEdge:['e2','se'],  exitMap:true },
+      { id:'SK_xSW',from:'SK8', to:null,  crossesPlayerEdge:['sw','w1'],  exitMap:true },
+    ],
+    choices:{ SK1:['SK_e1','SK_xW'], SK2:['SK_e2'], SK3:['SK_e3','SK_xN'], SK4:['SK_e4','SK_xNE'], SK5:['SK_e5'], SK6:['SK_e6','SK_xSE'], SK7:['SK_e7'], SK8:['SK_e8','SK_xSW'] },
+  },
+  varkolakas: {
+    nodes: {
+      VK1:{ region:'anat_drym',   hexCol:3, hexRow:1 },
+      VK2:{ region:'anat_drym',   hexCol:6, hexRow:2 },
+      VK3:{ region:'anat_lofoi',  hexCol:6, hexRow:1 },
+      VK4:{ region:'anat_lofoi',  hexCol:4, hexRow:3 },
+      VK5:{ region:'not_farangi', hexCol:6, hexRow:2 },
+      VK6:{ region:'not_farangi', hexCol:4, hexRow:5 },
+      VK7:{ region:'anat_lofoi',  hexCol:3, hexRow:5 },
+      VK8:{ region:'anat_drym',   hexCol:3, hexRow:4 },
+    },
+    edges: [
+      { id:'VK_e1',  from:'VK1', to:'VK2', crossesPlayerEdge:['n2','ne'],                   dir:'SE' },
+      { id:'VK_e2',  from:'VK2', to:'VK3', crossesPlayerEdge:['paratiritirio','e1'],         dir:'S'  },
+      { id:'VK_e3',  from:'VK3', to:'VK4', crossesPlayerEdge:['e1','e2'],                   dir:'S'  },
+      { id:'VK_e3b', from:'VK4', to:'VK3', crossesPlayerEdge:['paratiritirio','gef_lofon'],  dir:'N'  },
+      { id:'VK_e4',  from:'VK4', to:'VK5', crossesPlayerEdge:['gef_lofon','gef_notia'],     dir:'S'  },
+      { id:'VK_e5',  from:'VK5', to:'VK6', crossesPlayerEdge:['e2','se'],                   dir:'S'  },
+      { id:'VK_e6',  from:'VK6', to:'VK7', crossesPlayerEdge:['gef_notia','e2'],            dir:'N'  },
+      { id:'VK_e7',  from:'VK7', to:'VK8', crossesPlayerEdge:['gef_anat','paratiritirio'],  dir:'N'  },
+      { id:'VK_e8',  from:'VK8', to:'VK1', crossesPlayerEdge:['gef_anat','pigadi'],         dir:'N'  },
+      { id:'VK_xNE', from:'VK2', to:null,  crossesPlayerEdge:['ne','e1'],     exitMap:true },
+      { id:'VK_xE',  from:'VK3', to:null,  crossesPlayerEdge:['e1','e2'],     exitMap:true },
+      { id:'VK_xSE', from:'VK5', to:null,  crossesPlayerEdge:['se','s1'],     exitMap:true },
+      { id:'VK_xN',  from:'VK8', to:null,  crossesPlayerEdge:['pigadi','n2'], exitMap:true },
+    ],
+    choices:{ VK1:['VK_e1'], VK2:['VK_e2','VK_xNE'], VK3:['VK_e3','VK_xE'], VK4:['VK_e4','VK_e3b'], VK5:['VK_e5','VK_xSE'], VK6:['VK_e6'], VK7:['VK_e7'], VK8:['VK_e8','VK_xN'] },
+  },
+};
+
+// ─── TERRAIN ─────────────────────────────────────────────────────────────────
+const TERRAIN_DEFS = {
+  forest:   { color:'#1a3a1a', stroke:'#2d5a2d', emoji:'🌲' },
+  water:    { color:'#0d2240', stroke:'#1a4a7a', emoji:'🌊' },
+  rock:     { color:'#2a2218', stroke:'#4a3a28', emoji:'⛰️' },
+  bush:     { color:'#152510', stroke:'#2a4a18', emoji:'🌿' },
+  clearing: { color:'#253018', stroke:'#3a5028', emoji:'☀️' },
+  swamp:    { color:'#101e10', stroke:'#1e3a1e', emoji:'🌫️' },
+};
+
+const REGION_MAPS = {
+  bor_drymos:[
+    [0,0,'rock'],[0,1,'rock'],[0,2,'forest'],[0,3,'forest'],[0,4,'bush'],[0,5,'bush'],[0,6,'forest'],
+    [1,0,'forest'],[1,1,'forest'],[1,2,'forest'],[1,3,'bush'],[1,4,'forest'],[1,5,'forest'],[1,6,'bush'],
+    [2,0,'clearing'],[2,1,'forest'],[2,2,'bush'],[2,3,'forest'],[2,4,'forest'],[2,5,'bush'],[2,6,'rock'],
+    [3,0,'rock'],[3,1,'forest'],[3,2,'forest'],[3,3,'bush'],[3,4,'forest'],[3,5,'forest'],[3,6,'forest'],
+    [4,0,'forest'],[4,1,'clearing'],[4,2,'forest'],[4,3,'forest'],[4,4,'bush'],[4,5,'forest'],[4,6,'bush'],
+    [5,0,'rock'],[5,1,'forest'],[5,2,'forest'],[5,3,'forest'],[5,4,'forest'],[5,5,'bush'],[5,6,'forest'],
+    [6,0,'forest'],[6,1,'bush'],[6,2,'forest'],[6,3,'forest'],[6,4,'bush'],[6,5,'forest'],[6,6,'rock'],
+    [7,0,'clearing'],[7,1,'forest'],[7,2,'rock'],[7,3,'forest'],[7,4,'forest'],[7,5,'forest'],[7,6,'forest'],
+    [8,0,'rock'],[8,1,'forest'],[8,2,'forest'],[8,3,'bush'],[8,4,'forest'],[8,5,'forest'],[8,6,'bush'],
+  ],
+  anat_drym:[
+    [0,0,'rock'],[0,1,'rock'],[0,2,'rock'],[0,3,'forest'],[0,4,'bush'],[0,5,'bush'],[0,6,'forest'],
+    [1,0,'rock'],[1,1,'forest'],[1,2,'forest'],[1,3,'bush'],[1,4,'forest'],[1,5,'forest'],[1,6,'bush'],
+    [2,0,'clearing'],[2,1,'forest'],[2,2,'bush'],[2,3,'forest'],[2,4,'forest'],[2,5,'rock'],[2,6,'rock'],
+    [3,0,'forest'],[3,1,'forest'],[3,2,'forest'],[3,3,'clearing'],[3,4,'forest'],[3,5,'forest'],[3,6,'forest'],
+    [4,0,'bush'],[4,1,'clearing'],[4,2,'forest'],[4,3,'forest'],[4,4,'bush'],[4,5,'forest'],[4,6,'forest'],
+    [5,0,'rock'],[5,1,'rock'],[5,2,'forest'],[5,3,'forest'],[5,4,'forest'],[5,5,'bush'],[5,6,'rock'],
+    [6,0,'forest'],[6,1,'bush'],[6,2,'forest'],[6,3,'clearing'],[6,4,'forest'],[6,5,'forest'],[6,6,'forest'],
+    [7,0,'rock'],[7,1,'forest'],[7,2,'rock'],[7,3,'forest'],[7,4,'bush'],[7,5,'forest'],[7,6,'forest'],
+    [8,0,'rock'],[8,1,'rock'],[8,2,'forest'],[8,3,'forest'],[8,4,'forest'],[8,5,'rock'],[8,6,'rock'],
+  ],
+  anat_lofoi:[
+    [0,0,'rock'],[0,1,'rock'],[0,2,'forest'],[0,3,'clearing'],[0,4,'bush'],[0,5,'rock'],[0,6,'rock'],
+    [1,0,'rock'],[1,1,'forest'],[1,2,'bush'],[1,3,'forest'],[1,4,'forest'],[1,5,'rock'],[1,6,'rock'],
+    [2,0,'clearing'],[2,1,'forest'],[2,2,'rock'],[2,3,'forest'],[2,4,'rock'],[2,5,'rock'],[2,6,'forest'],
+    [3,0,'rock'],[3,1,'clearing'],[3,2,'forest'],[3,3,'rock'],[3,4,'forest'],[3,5,'forest'],[3,6,'bush'],
+    [4,0,'rock'],[4,1,'rock'],[4,2,'forest'],[4,3,'clearing'],[4,4,'forest'],[4,5,'rock'],[4,6,'rock'],
+    [5,0,'rock'],[5,1,'forest'],[5,2,'bush'],[5,3,'forest'],[5,4,'bush'],[5,5,'forest'],[5,6,'rock'],
+    [6,0,'forest'],[6,1,'rock'],[6,2,'forest'],[6,3,'rock'],[6,4,'forest'],[6,5,'rock'],[6,6,'rock'],
+    [7,0,'rock'],[7,1,'forest'],[7,2,'clearing'],[7,3,'forest'],[7,4,'rock'],[7,5,'forest'],[7,6,'rock'],
+    [8,0,'rock'],[8,1,'rock'],[8,2,'rock'],[8,3,'forest'],[8,4,'rock'],[8,5,'rock'],[8,6,'rock'],
+  ],
+  not_farangi:[
+    [0,0,'rock'],[0,1,'rock'],[0,2,'rock'],[0,3,'rock'],[0,4,'rock'],[0,5,'bush'],[0,6,'swamp'],
+    [1,0,'rock'],[1,1,'forest'],[1,2,'rock'],[1,3,'bush'],[1,4,'swamp'],[1,5,'swamp'],[1,6,'swamp'],
+    [2,0,'rock'],[2,1,'forest'],[2,2,'bush'],[2,3,'swamp'],[2,4,'water'],[2,5,'swamp'],[2,6,'rock'],
+    [3,0,'forest'],[3,1,'rock'],[3,2,'forest'],[3,3,'bush'],[3,4,'swamp'],[3,5,'rock'],[3,6,'rock'],
+    [4,0,'rock'],[4,1,'forest'],[4,2,'clearing'],[4,3,'forest'],[4,4,'bush'],[4,5,'rock'],[4,6,'rock'],
+    [5,0,'rock'],[5,1,'rock'],[5,2,'forest'],[5,3,'bush'],[5,4,'water'],[5,5,'swamp'],[5,6,'rock'],
+    [6,0,'forest'],[6,1,'rock'],[6,2,'bush'],[6,3,'forest'],[6,4,'swamp'],[6,5,'swamp'],[6,6,'rock'],
+    [7,0,'rock'],[7,1,'forest'],[7,2,'rock'],[7,3,'forest'],[7,4,'rock'],[7,5,'rock'],[7,6,'rock'],
+    [8,0,'rock'],[8,1,'rock'],[8,2,'rock'],[8,3,'rock'],[8,4,'rock'],[8,5,'rock'],[8,6,'rock'],
+  ],
+  not_pediada:[
+    [0,0,'bush'],[0,1,'forest'],[0,2,'clearing'],[0,3,'bush'],[0,4,'forest'],[0,5,'bush'],[0,6,'swamp'],
+    [1,0,'forest'],[1,1,'clearing'],[1,2,'forest'],[1,3,'forest'],[1,4,'bush'],[1,5,'swamp'],[1,6,'swamp'],
+    [2,0,'bush'],[2,1,'forest'],[2,2,'bush'],[2,3,'forest'],[2,4,'water'],[2,5,'swamp'],[2,6,'swamp'],
+    [3,0,'forest'],[3,1,'forest'],[3,2,'forest'],[3,3,'clearing'],[3,4,'forest'],[3,5,'forest'],[3,6,'bush'],
+    [4,0,'clearing'],[4,1,'bush'],[4,2,'forest'],[4,3,'forest'],[4,4,'bush'],[4,5,'forest'],[4,6,'forest'],
+    [5,0,'forest'],[5,1,'forest'],[5,2,'clearing'],[5,3,'water'],[5,4,'water'],[5,5,'bush'],[5,6,'forest'],
+    [6,0,'bush'],[6,1,'forest'],[6,2,'forest'],[6,3,'forest'],[6,4,'forest'],[6,5,'forest'],[6,6,'bush'],
+    [7,0,'forest'],[7,1,'bush'],[7,2,'forest'],[7,3,'clearing'],[7,4,'forest'],[7,5,'bush'],[7,6,'forest'],
+    [8,0,'forest'],[8,1,'forest'],[8,2,'bush'],[8,3,'forest'],[8,4,'bush'],[8,5,'forest'],[8,6,'bush'],
+  ],
+  eli:[
+    [0,0,'swamp'],[0,1,'swamp'],[0,2,'water'],[0,3,'swamp'],[0,4,'swamp'],[0,5,'bush'],[0,6,'bush'],
+    [1,0,'swamp'],[1,1,'water'],[1,2,'water'],[1,3,'swamp'],[1,4,'bush'],[1,5,'forest'],[1,6,'bush'],
+    [2,0,'swamp'],[2,1,'swamp'],[2,2,'bush'],[2,3,'forest'],[2,4,'forest'],[2,5,'bush'],[2,6,'swamp'],
+    [3,0,'water'],[3,1,'swamp'],[3,2,'forest'],[3,3,'bush'],[3,4,'forest'],[3,5,'forest'],[3,6,'swamp'],
+    [4,0,'swamp'],[4,1,'forest'],[4,2,'forest'],[4,3,'clearing'],[4,4,'bush'],[4,5,'swamp'],[4,6,'swamp'],
+    [5,0,'bush'],[5,1,'forest'],[5,2,'clearing'],[5,3,'forest'],[5,4,'swamp'],[5,5,'water'],[5,6,'swamp'],
+    [6,0,'forest'],[6,1,'bush'],[6,2,'forest'],[6,3,'swamp'],[6,4,'swamp'],[6,5,'swamp'],[6,6,'swamp'],
+    [7,0,'bush'],[7,1,'forest'],[7,2,'bush'],[7,3,'forest'],[7,4,'swamp'],[7,5,'water'],[7,6,'swamp'],
+    [8,0,'forest'],[8,1,'bush'],[8,2,'forest'],[8,3,'bush'],[8,4,'forest'],[8,5,'swamp'],[8,6,'swamp'],
+  ],
+};
+
+// ─── HEX MATH ─────────────────────────────────────────────────────────────────
+const HS = 16;
+function hexToXY(col, row) {
+  return { x: HS*(3/2*col)+30, y: HS*(Math.sqrt(3)/2*col + Math.sqrt(3)*row)+30 };
+}
+function hexCorners(cx, cy) {
+  return Array.from({length:6}, (_,i) => {
+    const a = Math.PI/180*(60*i-30);
+    return `${cx+(HS-1)*Math.cos(a)},${cy+(HS-1)*Math.sin(a)}`;
+  }).join(" ");
+}
+function hexNeighbors(col, row) {
+  const dirs = col%2===0
+    ? [[1,0],[1,-1],[0,-1],[-1,-1],[-1,0],[0,1]]
+    : [[1,1],[1,0],[0,-1],[-1,0],[-1,1],[0,1]];
+  return dirs.map(([dc,dr]) => [col+dc, row+dr]);
+}
+function hexDist(c1,r1,c2,r2) {
+  return Math.max(Math.abs(c1-c2), Math.abs(r1-r2), Math.abs((c1+r1)-(c2+r2)));
+}
+function hexKey(col, row) { return `${col},${row}`; }
+function inHexRange(col, row, range, grid) {
+  return Object.keys(grid).filter(k => {
+    const [c,r] = k.split(",").map(Number);
+    return hexDist(col,row,c,r) <= range;
+  });
+}
+
+// ─── REGION MASKS ────────────────────────────────────────────────────────────
+function makeRange(row, minCol, maxCol) {
+  return Array.from({length: maxCol-minCol+1}, (_,i) => `${minCol+i},${row}`);
+}
+const REGION_MASKS = {
+  bor_drymos:  new Set([...makeRange(0,0,8),...makeRange(1,0,8),...makeRange(2,1,7),...makeRange(3,2,6),...makeRange(4,3,5),'4,5']),
+  anat_drym:   new Set([...makeRange(0,0,8),...makeRange(1,0,8),...makeRange(2,0,8),...makeRange(3,0,8),...makeRange(4,3,8),...makeRange(5,7,8)]),
+  anat_lofoi:  new Set([...makeRange(0,7,8),...makeRange(1,6,8),...makeRange(2,4,8),...makeRange(3,3,8),...makeRange(4,2,7),...makeRange(5,1,5),...makeRange(6,0,3)]),
+  not_farangi: new Set(['8,0',...makeRange(1,7,8),...makeRange(2,4,8),...makeRange(3,3,8),...makeRange(4,2,8),...makeRange(5,1,8),...makeRange(6,0,8)]),
+  not_pediada: new Set([...makeRange(1,3,5),...makeRange(2,1,7),...makeRange(3,0,8),...makeRange(4,0,8),...makeRange(5,0,8),...makeRange(6,0,8)]),
+  eli:         new Set([...makeRange(0,0,1),...makeRange(1,0,2),...makeRange(2,0,3),...makeRange(3,0,4),...makeRange(4,0,4),...makeRange(5,0,3),...makeRange(6,0,2)]),
+};
+
+const REGION_TRACKER_START = {
+  bor_drymos:  { col:4, row:4 },
+  anat_drym:   { col:3, row:4 },
+  anat_lofoi:  { col:3, row:4 },
+  not_farangi: { col:4, row:3 },
+  not_pediada: { col:4, row:2 },
+  eli:         { col:3, row:3 },
+};
+
+function buildGrid(regionId) {
+  const mask = REGION_MASKS[regionId];
+  const grid = {};
+  (REGION_MAPS[regionId]||REGION_MAPS.bor_drymos).forEach(([c,r,t]) => {
+    const k = hexKey(c,r);
+    if (!mask || mask.has(k)) grid[k] = { col:c, row:r, terrain:t };
+  });
+  return grid;
+}
+
+function computePerimeterSet(grid) {
+  const perim = new Set();
+  Object.keys(grid).forEach(k => {
+    const [c, r] = k.split(',').map(Number);
+    if (hexNeighbors(c, r).map(([nc,nr]) => hexKey(nc,nr)).some(nk => !grid[nk]))
+      perim.add(k);
+  });
+  return perim;
+}
+function getPerimeterNeighbors(col, row, perimeterSet) {
+  return hexNeighbors(col, row)
+    .map(([c,r]) => ({col:c, row:r}))
+    .filter(({col:c, row:r}) => perimeterSet.has(hexKey(c,r)));
+}
+
+// ─── MONSTER FUNCTIONS ────────────────────────────────────────────────────────
+const rand = (a,b) => Math.floor(Math.random()*(b-a+1))+a;
+let _nextMonsterId = 1;
+
+function createMonsterInstance(type, startNode) {
+  const node = MONSTER_GLOBAL_GRAPHS[type].nodes[startNode];
+  return { id:_nextMonsterId++, type, currentNode:startNode, tracksThisNight:[], alive:true, escapedMap:false, hexCol:node.hexCol, hexRow:node.hexRow };
+}
+
+function nightlyMoveMonster(monster) {
+  if (!monster.alive || monster.escapedMap) return { ...monster, tracksThisNight:[] };
+  const graph = MONSTER_GLOBAL_GRAPHS[monster.type];
+  if (!graph) return monster;
+  const steps = rand(4, 7);
+  const tracks = [];
+  let currentNode = monster.currentNode;
+  for (let i = 0; i < steps; i++) {
+    if (!currentNode) break;
+    const allChoices = graph.choices[currentNode] || [];
+    const nonExit = allChoices.filter(id => !graph.edges.find(e=>e.id===id)?.exitMap);
+    const pool = nonExit.length > 0 ? nonExit : allChoices;
+    if (!pool.length) break;
+    const edge = graph.edges.find(e => e.id === pool[Math.floor(Math.random()*pool.length)]);
+    if (!edge || edge.to === null) break;
+    const mt = MONSTER_TYPES[monster.type];
+    tracks.push({
+      edgeA: edge.crossesPlayerEdge[0], edgeB: edge.crossesPlayerEdge[1],
+      dir: edge.dir, type: monster.type,
+      size: mt.awareness >= 4 ? 'Large' : mt.awareness >= 3 ? 'Medium' : 'Small',
+      fromRegion: graph.nodes[currentNode]?.region || null,
+      toRegion:   graph.nodes[edge.to]?.region    || null,
+    });
+    currentNode = edge.to;
+  }
+  const newNode = graph.nodes[currentNode];
+  return { ...monster, currentNode, hexCol:newNode?.hexCol??monster.hexCol, hexRow:newNode?.hexRow??monster.hexRow, tracksThisNight:tracks };
+}
+
+function getTracksOnEdge(nodeA, nodeB, monsters) {
+  const results = [];
+  monsters.forEach(m => {
+    if (!m.alive) return;
+    m.tracksThisNight.forEach(t => {
+      if ((t.edgeA===nodeA&&t.edgeB===nodeB)||(t.edgeA===nodeB&&t.edgeB===nodeA))
+        results.push({ ...t, monsterId:m.id });
+    });
+  });
+  return results;
+}
+
+// ─── CHARACTERS ───────────────────────────────────────────────────────────────
+const ALL_CHARS = {
+  aldric:{ name:'Aldric', role:'Tracker',       em:'🧭', color:'#4080b0', isTracker:true,  fameReq:0,  defaultWeapon:null   },
+  maren: { name:'Maren',  role:'Trapper',       em:'🎯', color:'#c06030', isTracker:false, fameReq:0,  defaultWeapon:'net'  },
+  toryn: { name:'Toryn',  role:'Trapper',       em:'🛡️', color:'#406050', isTracker:false, fameReq:0,  defaultWeapon:'trap' },
+  signe: { name:'Signe',  role:'Elite Tracker', em:'🔭', color:'#4090a0', isTracker:true,  fameReq:20, defaultWeapon:null   },
+  bram:  { name:'Bram',   role:'Veteran',       em:'⚒️', color:'#907030', isTracker:false, fameReq:35, defaultWeapon:'lure' },
+  lysa:  { name:'Lysa',   role:'Medic',         em:'🌿', color:'#408050', isTracker:false, fameReq:50, defaultWeapon:'net'  },
+};
+
+const SHOP_ITEMS = [
+  { id:'repair',       name:'Weapon Repair',   em:'🔧', cost:25 },
+  { id:'heal',         name:'Healing',          em:'💊', cost:35 },
+  { id:'maren_lure',   name:'Maren: Lure',      em:'🍖', cost:60,  charId:'maren', weaponId:'lure'   },
+  { id:'toryn_silver', name:'Toryn: Silver Trap',em:'⚗️', cost:120, charId:'toryn', weaponId:'silver' },
+  { id:'antidote',     name:'Antidote',          em:'🧪', cost:20 },
+];
+
+function captureRoll(charId, monsterType, charState) {
+  const weapId = charState.weapon || ALL_CHARS[charId]?.defaultWeapon || 'net';
+  const weapon = WEAPONS[weapId];
+  const baseChance = weapon ? (weapon.captureMods[monsterType] || 0.10) : 0.30;
+  const chance = Math.max(0.05, baseChance + (charState.weaponBroken ? -0.30 : 0));
+  if (Math.random() < chance) return { success:true };
+  const w = MONSTER_TYPES[monsterType].failureWeights;
+  const total = w.flee + w.return + w.injure + w.breakWeapon;
+  const r = Math.random() * total;
+  let outcome = r < w.flee ? 'flee' : r < w.flee+w.return ? 'return' : r < w.flee+w.return+w.injure ? 'injure' : 'breakWeapon';
+  return { success:false, outcome, injured:outcome==='injure', weaponBroken:outcome==='breakWeapon' };
+}
+
+// ─── HELPERS ─────────────────────────────────────────────────────────────────
+const MAP_CX=760/2, MAP_CY=560/2;
+function curvePath(x1,y1,x2,y2,bend=18){
+  const mx=(x1+x2)/2, my=(y1+y2)/2, dx=x2-x1, dy=y2-y1, len=Math.sqrt(dx*dx+dy*dy)||1;
+  let nx=-dy/len, ny=dx/len;
+  if(nx*(mx-MAP_CX)+ny*(my-MAP_CY)<0){nx=-nx;ny=-ny;}
+  const b=Math.min(bend,len*0.15);
+  return `M ${x1} ${y1} Q ${mx+nx*b} ${my+ny*b} ${x2} ${y2}`;
+}
+function centroid(pStr){
+  const pts=pStr.trim().split(' ').map(p=>p.split(',').map(Number));
+  return{x:pts.reduce((s,p)=>s+p[0],0)/pts.length, y:pts.reduce((s,p)=>s+p[1],0)/pts.length};
+}
+
+// ─── GLOBAL INIT ──────────────────────────────────────────────────────────────
+function globalInit() {
+  let monsters = [
+    createMonsterInstance('vlychas','VA1'), createMonsterInstance('vlychas','VA4'),
+    createMonsterInstance('vlychas','VA7'), createMonsterInstance('skiomorfo','SK1'),
+    createMonsterInstance('skiomorfo','SK4'), createMonsterInstance('skiomorfo','SK7'),
+    createMonsterInstance('varkolakas','VK1'), createMonsterInstance('varkolakas','VK4'),
+  ];
+  monsters = monsters.map(m => nightlyMoveMonster(m));
+  return {
+    view:'world', gold:80, fame:0, fameTarget:rand(50,80),
+    roster:{
+      aldric:{ id:'aldric', xp:0, injured:false, weapon:null,   weaponBroken:false },
+      maren: { id:'maren',  xp:0, injured:false, weapon:'net',  weaponBroken:false },
+      toryn: { id:'toryn',  xp:0, injured:false, weapon:'trap', weaponBroken:false },
+    },
+    selectedRegion:null, monsters, huntResults:null,
+  };
+}
+
+// ─── WORLD MAP ────────────────────────────────────────────────────────────────
+function WorldMap({ G, dispatch }) {
+  const unlockedChars = Object.entries(ALL_CHARS)
+    .filter(([id,ch]) => G.fame >= ch.fameReq && !G.roster[id]).map(([id]) => id);
+  return (
+    <div>
+      <div style={{display:'flex',gap:'8px',marginBottom:'8px',fontSize:'8px',background:C.panel,border:`1px solid ${C.bd}`,padding:'6px',flexWrap:'wrap'}}>
+        <span style={{color:C.gold}}>💰 {G.gold}</span>
+        <span style={{color:C.purple}}>⭐ Fame {G.fame}/{G.fameTarget}</span>
+        <span style={{color:C.green}}>👥 {Object.keys(G.roster).length} hunters</span>
+      </div>
+      <div style={{background:'#0a0a0a',border:`1px solid ${C.bd}`,height:'6px',marginBottom:'8px',overflow:'hidden'}}>
+        <div style={{height:'100%',width:`${Math.min(100,(G.fame/G.fameTarget)*100)}%`,background:`linear-gradient(90deg,${C.purple},${C.gold})`}}/>
+      </div>
+      <div style={{display:'flex',flexDirection:'column',gap:'4px',marginBottom:'8px'}}>
+        {WORLD_REGIONS.filter(r=>!r.deco).map(r => {
+          const isSel = G.selectedRegion===r.id;
+          return (
+            <div key={r.id} onClick={()=>dispatch({type:'SELECT_REGION',id:r.id})}
+              style={{background:isSel?'#0a1a0a':C.panel,border:`2px solid ${isSel?C.green:C.bd}`,padding:'6px 10px',cursor:'pointer',display:'flex',alignItems:'center',gap:'8px'}}>
+              <span style={{fontSize:'16px'}}>{r.em}</span>
+              <div style={{flex:1}}>
+                <div style={{color:isSel?C.green:C.text,fontSize:'8px'}}>{r.label}</div>
+                <div style={{color:C.muted,fontSize:'6px',marginTop:'2px'}}>Unknown activity</div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      <div style={{fontSize:'7px',marginBottom:'8px'}}>
+        <div style={{color:C.muted,marginBottom:'4px'}}>PARTY</div>
+        <div style={{display:'flex',gap:'4px',flexWrap:'wrap'}}>
+          {Object.entries(G.roster).map(([id,ch])=>{
+            const info=ALL_CHARS[id]; const wpn=ch.weapon?WEAPONS[ch.weapon]:null;
+            return(
+              <div key={id} style={{background:C.panel,border:`1px solid ${C.bd}`,padding:'4px',minWidth:'60px',textAlign:'center'}}>
+                <div style={{fontSize:'14px'}}>{info.em}</div>
+                <div style={{color:info.color,fontSize:'6px'}}>{info.name}</div>
+                {wpn&&<div style={{color:C.muted,fontSize:'5px'}}>{wpn.em}{wpn.name}</div>}
+                {ch.injured&&<div style={{color:C.red,fontSize:'6px'}}>🩹</div>}
+                {ch.weaponBroken&&<div style={{color:C.red,fontSize:'6px'}}>💔</div>}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+      {unlockedChars.map(id=>(
+        <div key={id} style={{background:'#0a1a0a',border:`2px solid ${C.green}`,padding:'8px',marginBottom:'8px',textAlign:'center',fontSize:'8px'}}>
+          <div style={{color:C.green}}>🔓 New hunter!</div>
+          <div style={{marginTop:'4px'}}>{ALL_CHARS[id].em} {ALL_CHARS[id].name}</div>
+          <button style={{...B(C.green),marginTop:'6px'}} onClick={()=>dispatch({type:'RECRUIT',id})}>Recruit</button>
+        </div>
+      ))}
+      <button style={B(C.gold,true)} onClick={()=>dispatch({type:'GO_STAGE1'})}>🔍 RECONNAISSANCE</button>
+    </div>
+  );
+}
+
+// ─── STAGE 1 ──────────────────────────────────────────────────────────────────
+const W=760, H=560;
+function Stage1View({ G, dispatch }) {
+  const [selectedNodes,setSelectedNodes]=useState([]);
+  const [visited,setVisited]=useState({village:true});
+  const [positions,setPositions]=useState(Object.fromEntries(Object.keys(G.roster).map(id=>[id,'village'])));
+  const [remaining,setRemaining]=useState(Object.fromEntries(Object.keys(G.roster).map(id=>[id,ALL_CHARS[id].isTracker?7:6])));
+  const [selChar,setSelChar]=useState(Object.keys(G.roster)[0]);
+  const [phase,setPhase]=useState('plan');
+  const [edgeInfo,setEdgeInfo]=useState(null);
+  const [hovered,setHovered]=useState(null);
+  const [huntRegion,setHuntRegion]=useState(null);
+  const [log,setLog]=useState(['📜 Move hunters. Search edges for tracks.']);
+  const addLog=m=>setLog(l=>[m,...l].slice(0,6));
+  const curPos=positions[selChar], curSteps=remaining[selChar];
+  const reachable=phase==='plan'&&curSteps>0?new Set(WORLD_ADJ[curPos]?[...WORLD_ADJ[curPos]]:[]):new Set();
+
+  function handleNodeClick(nodeId){
+    if(phase==='results'){
+      if(selectedNodes.includes(nodeId)){setSelectedNodes(s=>s.filter(n=>n!==nodeId));setEdgeInfo(null);return;}
+      if(selectedNodes.length===0){setSelectedNodes([nodeId]);setEdgeInfo(null);return;}
+      if(selectedNodes.length===1){
+        const nodeA=selectedNodes[0],nodeB=nodeId;
+        if(!WORLD_ADJ[nodeA]?.has(nodeB)){addLog('Nodes not connected!');setSelectedNodes([nodeId]);return;}
+        const tracks=getTracksOnEdge(nodeA,nodeB,G.monsters);
+        setSelectedNodes([nodeA,nodeB]);setEdgeInfo({nodeA,nodeB,tracks});
+        if(tracks.length===0)addLog('Clear edge — no tracks.');
+        else addLog(`🐾 Found ${tracks.length} track(s)!`);
+        return;
+      }
+      setSelectedNodes([nodeId]);setEdgeInfo(null);return;
+    }
+    if(!WORLD_ADJ[curPos]?.has(nodeId)){addLog('Not reachable.');return;}
+    if(curSteps<=0){addLog(`${ALL_CHARS[selChar].name}: no steps left!`);return;}
+    const INNER=new Set(['village','mylos','parekklisi']);
+    const isFreeMove=INNER.has(curPos)&&INNER.has(nodeId);
+    setPositions(p=>({...p,[selChar]:nodeId}));
+    if(!isFreeMove)setRemaining(r=>({...r,[selChar]:r[selChar]-1}));
+    setVisited(v=>({...v,[nodeId]:true}));
+    addLog(`${ALL_CHARS[selChar].em} → ${WORLD_NODES[nodeId].label||nodeId} ${isFreeMove?'(free)':'('+(curSteps-1)+' steps)'}`);
+  }
+
+  const accessibleRegions=new Set(Object.entries(REGION_VERTS).filter(([,v])=>v.some(x=>visited[x])).map(([r])=>r));
+
+  return (
+    <div>
+      <div style={{color:C.gold,fontSize:'9px',marginBottom:'6px',letterSpacing:'2px'}}>⚔ STAGE I — RECONNAISSANCE</div>
+      <div style={{display:'flex',gap:'4px',marginBottom:'6px'}}>
+        {Object.keys(G.roster).map(id=>{
+          const info=ALL_CHARS[id],steps=remaining[id],isSel=selChar===id;
+          return(
+            <div key={id} onClick={()=>setSelChar(id)} style={{flex:1,background:isSel?`${info.color}22`:C.panel,border:`2px solid ${isSel?info.color:C.bd}`,padding:'4px',textAlign:'center',cursor:'pointer'}}>
+              <div style={{fontSize:'13px'}}>{info.em}</div>
+              <div style={{color:info.color,fontSize:'6px'}}>{info.name}</div>
+              <div style={{color:steps>0?C.green:C.red,fontSize:'6px'}}>{steps}mv</div>
+              <div style={{color:C.muted,fontSize:'5px'}}>{WORLD_NODES[positions[id]]?.label||positions[id]}</div>
+            </div>
+          );
+        })}
+      </div>
+      <div style={{width:'100%',overflowX:'scroll',overflowY:'hidden',border:'3px solid #8B6914',borderRadius:'6px',marginBottom:'6px'}}>
+        <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} style={{display:'block',minWidth:W}}>
+          <rect width={W} height={H} fill="#c8a86a"/>
+          <ellipse cx={375} cy={268} rx={165} ry={135} fill="#d8b878" opacity={0.6}/>
+          {WORLD_REGIONS.map(r=>{
+            const isSel=huntRegion===r.id,isAccess=!r.deco&&accessibleRegions.has(r.id),cen=centroid(r.points);
+            return(<g key={r.id}>
+              <polygon points={r.points} fill={r.fill} fillOpacity={r.deco?0.78:isSel?0.92:0.74} stroke="none"/>
+              {isSel&&<polygon points={r.points} fill="none" stroke="#FFD700" strokeWidth={3} style={{pointerEvents:'none'}}/>}
+              {phase==='results'&&isAccess&&!isSel&&<polygon points={r.points} fill="none" stroke="#e8c04055" strokeWidth={2} strokeDasharray="10,5" style={{pointerEvents:'none'}}/>}
+              <text x={cen.x} y={cen.y-2} textAnchor="middle" fontSize={13} style={{pointerEvents:'none'}}>{r.em}</text>
+              <text x={cen.x} y={cen.y+13} textAnchor="middle" fontSize={5.5} fill="#fff" stroke="#0009" strokeWidth={3} paintOrder="stroke" style={{pointerEvents:'none',fontFamily:"'Press Start 2P',monospace"}}>{r.label}</text>
+            </g>);
+          })}
+          {WORLD_EDGES.map(([a,b],i)=>{
+            const na=WORLD_NODES[a],nb=WORLD_NODES[b];
+            const isInner=na.type==='village'||na.type==='inner'||nb.type==='village'||nb.type==='inner';
+            const isBorderOnly=(na.type==='border'||na.type==='corner'||na.type==='lake')&&(nb.type==='border'||nb.type==='corner'||nb.type==='lake');
+            const hi=(reachable.has(b)&&curPos===a)||(reachable.has(a)&&curPos===b);
+            const isSelEdge=phase==='results'&&selectedNodes.length===2&&((selectedNodes[0]===a&&selectedNodes[1]===b)||(selectedNodes[0]===b&&selectedNodes[1]===a));
+            return(<path key={i} d={curvePath(na.x,na.y,nb.x,nb.y,isInner?22:isBorderOnly?8:16)}
+              stroke={isSelEdge?'#FFD700':hi?'#e8c040':isInner?'#7a4a14':isBorderOnly?'#3a1e08':'#4a2a08'}
+              strokeWidth={isSelEdge?6:hi?5.5:isInner?3:isBorderOnly?2.5:4}
+              strokeDasharray={isSelEdge?'none':hi?'10,5':isInner?'7,4':isBorderOnly?'4,3':'5,2.5'}
+              strokeLinecap="round" fill="none" opacity={isSelEdge?1:hi?1:0.85}/>);
+          })}
+          {Object.entries(WORLD_NODES).map(([id,n])=>{
+            const{type}=n,isBorder=type==='border',isCornerOrLake=type==='corner'||type==='lake',isVillage=type==='village';
+            const isReach=reachable.has(id),isVis=visited[id],isSel1=selectedNodes[0]===id,isSel2=selectedNodes[1]===id;
+            const charsHere=Object.entries(positions).filter(([,p])=>p===id).map(([cid])=>cid);
+            if(isCornerOrLake)return(<g key={id} style={{cursor:'pointer'}} onClick={()=>handleNodeClick(id)}>
+              {isReach&&<circle cx={n.x} cy={n.y} r={8} fill="none" stroke="#e8c04050" strokeWidth={4}/>}
+              <circle cx={n.x} cy={n.y} r={3} fill={isVis?'#6a3a10':'#2a1008'} stroke={isSel1||isSel2?'#FFD700':isReach?'#e8c040':'#5a3010'} strokeWidth={1}/>
+              {charsHere.map((cid,i)=><text key={cid} x={n.x-6+i*12} y={n.y+14} textAnchor="middle" fontSize="10" style={{pointerEvents:'none'}}>{ALL_CHARS[cid].em}</text>)}
+            </g>);
+            if(isBorder)return(<g key={id} style={{cursor:'pointer'}} onClick={()=>handleNodeClick(id)}>
+              {isReach&&<circle cx={n.x} cy={n.y} r={9} fill="none" stroke="#e8c04060" strokeWidth={5}/>}
+              <circle cx={n.x} cy={n.y} r={5} fill={isVis?'#6a3a10':'#3a1e08'} stroke={isSel1||isSel2?'#FFD700':isReach?'#e8c040':'#7a4a20'} strokeWidth={isReach?1.5:1}/>
+              {charsHere.map((cid,i)=><text key={cid} x={n.x-8+i*14} y={n.y+18} textAnchor="middle" fontSize="11" style={{pointerEvents:'none'}}>{ALL_CHARS[cid].em}</text>)}
+            </g>);
+            const nr=isVillage?22:type==='inner'?13:14;
+            return(<g key={id} style={{cursor:'pointer'}} onClick={()=>handleNodeClick(id)} onMouseEnter={()=>setHovered(id)} onMouseLeave={()=>setHovered(null)}>
+              {isReach&&<circle cx={n.x} cy={n.y} r={nr+9} fill="none" stroke="#e8c04055" strokeWidth={7}/>}
+              <circle cx={n.x} cy={n.y} r={nr} fill={isVillage?'#2a1a08':isVis?'#1e3018':'#10180a'} stroke={isSel1||isSel2?'#FFD700':isReach?'#e8c040':isVis?'#5a8a30':'#3a5a20'} strokeWidth={isSel1||isSel2?3:isReach?2.5:1.8}/>
+              {n.em&&<text x={n.x} y={n.y+(isVillage?7:5)} textAnchor="middle" fontSize={isVillage?18:14} style={{pointerEvents:'none',userSelect:'none'}}>{n.em}</text>}
+              {charsHere.map((cid,ii)=><text key={cid} x={n.x-(charsHere.length-1)*7+ii*14} y={n.y+nr+13} textAnchor="middle" fontSize="12" style={{pointerEvents:'none',userSelect:'none'}}>{ALL_CHARS[cid].em}</text>)}
+              {(hovered===id||isVillage)&&n.label&&<text x={n.x} y={n.y-nr-6} textAnchor="middle" fontSize={5.5} fill={isVillage?'#8B5010':'#1a0e04'} stroke="#c8a86a" strokeWidth={2.5} paintOrder="stroke" style={{pointerEvents:'none',fontFamily:"'Press Start 2P',monospace"}}>{n.label}</text>}
+            </g>);
+          })}
+          <rect width={W} height={H} fill="none" stroke="#7a5510" strokeWidth={6} rx={3} style={{pointerEvents:'none'}}/>
+        </svg>
+      </div>
+
+      {edgeInfo&&(
+        <div style={{background:C.panel,border:`2px solid ${C.gold}`,padding:'8px',marginBottom:'6px',fontSize:'8px'}}>
+          <div style={{color:C.gold,marginBottom:'4px',fontSize:'7px'}}>
+            🐾 {WORLD_NODES[edgeInfo.nodeA]?.label||edgeInfo.nodeA} ↔ {WORLD_NODES[edgeInfo.nodeB]?.label||edgeInfo.nodeB}
+          </div>
+          {edgeInfo.tracks.length===0
+            ?<div style={{color:C.muted}}>No tracks found.</div>
+            :edgeInfo.tracks.map((t,i)=>{
+              const destRegion=t.toRegion&&t.toRegion!==t.fromRegion?WORLD_REGIONS.find(r=>r.id===t.toRegion):null;
+              return(
+                <div key={i} style={{color:C.text,fontSize:'7px',marginBottom:'3px',lineHeight:1.9}}>
+                  <span style={{color:MONSTER_TYPES[t.type].color}}>{MONSTER_TYPES[t.type].em} </span>
+                  <b style={{color:C.green}}>{MONSTER_TYPES[t.type].name}</b>
+                  &nbsp;·&nbsp;<b>{t.size}</b>
+                  &nbsp;·&nbsp;heading <b style={{color:C.blue}}>{t.dir}</b>
+                  {destRegion&&<span style={{color:C.purple}}> → {destRegion.em} {destRegion.label}</span>}
+                </div>
+              );
+            })
+          }
+        </div>
+      )}
+      {phase==='results'&&!edgeInfo&&(
+        <div style={{background:C.panel,border:`1px solid ${C.bd}`,padding:'6px',marginBottom:'6px',fontSize:'7px',color:C.muted,textAlign:'center'}}>
+          Tap two adjacent nodes to search for tracks.
+        </div>
+      )}
+      {phase==='results'&&(
+        <div style={{background:C.panel,border:`1px solid ${C.bd}`,padding:'8px',marginBottom:'6px'}}>
+          <div style={{color:C.gold,fontSize:'7px',marginBottom:'6px'}}>🎯 SELECT HUNT REGION</div>
+          <div style={{display:'flex',flexDirection:'column',gap:'3px'}}>
+            {WORLD_REGIONS.filter(r=>!r.deco).map(r=>{
+              const isSel=huntRegion===r.id;
+              return(<div key={r.id} onClick={()=>setHuntRegion(r.id)}
+                style={{background:isSel?'#0a1a0a':C.bg,border:`1px solid ${isSel?C.green:C.bd}`,padding:'4px 8px',cursor:'pointer',display:'flex',alignItems:'center',gap:'6px'}}>
+                <span style={{fontSize:'12px'}}>{r.em}</span>
+                <span style={{color:isSel?C.green:C.muted,fontSize:'6px'}}>{r.label}</span>
+                {isSel&&<span style={{color:C.green,marginLeft:'auto',fontSize:'8px'}}>✓</span>}
+              </div>);
+            })}
+          </div>
+        </div>
+      )}
+      <div style={{display:'flex',gap:'6px',marginBottom:'6px'}}>
+        {phase==='plan'
+          ?<button style={B(C.gold,true)} onClick={()=>{setPhase('results');setSelectedNodes([]);setEdgeInfo(null);addLog('🔍 Reconnaissance done! Search edges for tracks.');}}>🔍 RECONNAISSANCE</button>
+          :<>
+            {huntRegion&&<button style={{...B(C.green),flex:1}} onClick={()=>dispatch({type:'GO_STAGE2',regionId:huntRegion})}>⚔ HUNT: {WORLD_REGIONS.find(r=>r.id===huntRegion)?.label}</button>}
+            <button style={B(C.muted)} onClick={()=>dispatch({type:'GO_WORLD'})}>🗺️</button>
+          </>
+        }
+      </div>
+      <div style={{background:'#050a06',border:`1px solid ${C.bd}`,padding:'6px',maxHeight:70,overflowY:'auto'}}>
+        {log.map((l,i)=><div key={i} style={{color:i===0?C.text:C.muted,fontSize:'7px',lineHeight:1.9}}>{l}</div>)}
+      </div>
+    </div>
+  );
+}
+
+// ─── STAGE 2 ──────────────────────────────────────────────────────────────────
+const MAX_TURNS=20;
+
+function initHunt(G) {
+  const regionId=G.selectedRegion||'bor_drymos';
+  const grid=buildGrid(regionId);
+  const perimeterSet=computePerimeterSet(grid);
+  const trackerStart=REGION_TRACKER_START[regionId]||{col:4,row:3};
+  const regionMonsters=G.monsters
+    .filter(m=>{
+      if(!m.alive||m.escapedMap)return false;
+      const node=MONSTER_GLOBAL_GRAPHS[m.type]?.nodes[m.currentNode];
+      return node?.region===regionId;
+    })
+    .map(m=>{
+      const node=MONSTER_GLOBAL_GRAPHS[m.type].nodes[m.currentNode];
+      return{...m,hexCol:node.hexCol,hexRow:node.hexRow,escaped:false};
+    });
+  return{
+    regionId,phase:'setup',turn:0,canMove:true,selectedMover:'aldric',
+    tracker:trackerStart,perimeterSet,
+    trappers:Object.keys(G.roster)
+      .filter(id=>!ALL_CHARS[id].isTracker&&G.roster[id]&&!G.roster[id].injured)
+      .slice(0,2)
+      .map(id=>({id,col:null,row:null,lb:null,placed:false,
+        injured:G.roster[id].injured||false,weaponBroken:G.roster[id].weaponBroken||false,
+        weapon:G.roster[id].weapon||ALL_CHARS[id].defaultWeapon||'net'})),
+    monsters:regionMonsters,visible:false,captureReady:[],
+    caught:[],fled:[],grid,
+    log:regionMonsters.length>0
+      ?[`🗺️ ${WORLD_REGIONS.find(r=>r.id===regionId)?.label||regionId} — Place trappers, then BEGIN.`]
+      :['⚠️ No monsters here. Try another region.'],
+  };
+}
+
+function huntReducer(state,action){
+  const activeMon=state.monsters.find(m=>m.alive&&!m.escaped&&!m.escapedMap&&m.hexCol!==null);
+  switch(action.type){
+    case 'SELECT_MOVER':return{...state,selectedMover:action.id};
+
+    case 'PLACE_TRAPPER':{
+      if(state.phase!=='setup')return state;
+      const{col,row}=action;
+      if(!state.perimeterSet.has(hexKey(col,row)))return logH('Perimeter only!',state);
+      const existing=state.trappers.find(t=>t.placed&&t.col===col&&t.row===row);
+      if(existing)return logH(`Removed ${ALL_CHARS[existing.id].name}`,
+        {...state,trappers:state.trappers.map(t=>t.id===existing.id?{...t,placed:false,col:null,row:null}:t)});
+      const next=state.trappers.find(t=>!t.placed);
+      if(!next)return logH('All trappers already placed!',state);
+      return logH(`🎯 ${ALL_CHARS[next.id].name} → ${hexKey(col,row)}`,
+        {...state,trappers:state.trappers.map(t=>t.id===next.id?{...t,placed:true,col,row,lb:hexKey(col,row)}:t)});
+    }
+
+    case 'BEGIN':{
+      if(state.monsters.length===0)return logH('No monsters!',{...state,phase:'finished'});
+      if(state.trappers.filter(t=>!t.placed).length)return logH('Place all trappers first!',state);
+      return logH('🌲 Searching!',{...state,phase:'search',canMove:true});
+    }
+
+    case 'MOVE_CHARACTER':{
+      if(!['search','containment','chase'].includes(state.phase))return state;
+      if(!state.canMove)return logH('END TURN first!',state);
+      const{col,row}=action,mover=state.selectedMover;
+      if(ALL_CHARS[mover]?.isTracker){
+        const adj=hexNeighbors(state.tracker.col,state.tracker.row).map(([c,r])=>hexKey(c,r));
+        if(!adj.includes(hexKey(col,row)))return logH('Not adjacent!',state);
+        if(!state.grid[hexKey(col,row)])return state;
+        return logH('🧭 Tracker moved.',{...state,tracker:{col,row},canMove:false});
+      }else{
+        const trp=state.trappers.find(t=>t.id===mover);
+        if(!trp?.placed||trp.injured)return logH(`${ALL_CHARS[mover].name} cannot move!`,state);
+        if(!state.perimeterSet.has(hexKey(col,row)))return logH('Perimeter only!',state);
+        const perimAdj=getPerimeterNeighbors(trp.col,trp.row,state.perimeterSet);
+        if(!perimAdj.some(p=>p.col===col&&p.row===row))return logH('Not adjacent!',state);
+        return logH(`${ALL_CHARS[mover].em} moved.`,
+          {...state,trappers:state.trappers.map(t=>t.id===mover?{...t,col,row}:t),canMove:false});
+      }
+    }
+
+    case 'ATTEMPT_CAPTURE':{
+      const trp=state.trappers.find(t=>t.id===action.trapperId);
+      if(!trp||trp.injured||!activeMon)return state;
+      const result=captureRoll(action.trapperId,activeMon.type,trp);
+      const newTrappers=state.trappers.map(t=>t.id===action.trapperId?
+        {...t,injured:t.injured||result.injured||false,weaponBroken:t.weaponBroken||result.weaponBroken||false}:t);
+      const remaining=state.captureReady.filter(id=>id!==action.trapperId);
+      if(result.success){
+        const newMons=state.monsters.map(m=>m.id===activeMon.id?{...m,alive:false}:m);
+        const nextAlive=newMons.find(m=>m.alive&&!m.escaped&&!m.escapedMap&&m.hexCol!==null);
+        return logH(`🎉 ${ALL_CHARS[action.trapperId].name} captured ${MONSTER_TYPES[activeMon.type].em}!`,
+          {...state,trappers:newTrappers,monsters:newMons,captureReady:[],
+            caught:[...state.caught,{id:activeMon.id,type:activeMon.type}],
+            phase:nextAlive?'chase':'finished',canMove:true,visible:false});
+      }
+      let msg=`❌ ${ALL_CHARS[action.trapperId].name} failed!`;
+      if(result.injured)msg+=' 🩹'; if(result.weaponBroken)msg+=' 💔';
+      if(result.outcome==='flee'){
+        const newMons=state.monsters.map(m=>m.id===activeMon.id?{...m,escaped:true,hexCol:null,hexRow:null}:m);
+        const fled=[...state.fled,{id:activeMon.id,type:activeMon.type}];
+        const nextAlive=newMons.find(m=>m.alive&&!m.escaped&&!m.escapedMap&&m.hexCol!==null);
+        return logH(msg+' Monster fled!',
+          {...state,trappers:newTrappers,monsters:newMons,fled,captureReady:[],
+            phase:nextAlive?'chase':'finished',canMove:true,visible:false});
+      }
+      if(result.outcome==='return'||remaining.length===0)
+        return logH(msg+' Chase it!',{...state,trappers:newTrappers,captureReady:[],phase:'chase',canMove:true});
+      return logH(msg,{...state,trappers:newTrappers,captureReady:remaining});
+    }
+
+    case 'SKIP_CAPTURE':return logH('⏩ Skipped.',{...state,captureReady:[],phase:'chase',canMove:true});
+
+    case 'END_TURN':{
+      if(state.phase==='setup')return logH('BEGIN first.',state);
+      if(!activeMon)return logH('Done.',{...state,phase:'finished'});
+      const mt=MONSTER_TYPES[activeMon.type];
+
+      const driveKeys=new Set(inHexRange(state.tracker.col,state.tracker.row,2,state.grid));
+      const allNeighbors=hexNeighbors(activeMon.hexCol,activeMon.hexRow)
+        .map(([c,r])=>({col:c,row:r}))
+        .filter(n=>state.grid[hexKey(n.col,n.row)]);
+
+      if(!allNeighbors.length)return logH('Monster cornered!',{...state,phase:'finished'});
+
+      const preferred=allNeighbors.filter(n=>!driveKeys.has(hexKey(n.col,n.row)));
+      const pool=preferred.length>0?preferred:allNeighbors;
+      const chosen=pool[Math.floor(Math.random()*pool.length)];
+      const newHexCol=chosen.col,newHexRow=chosen.row;
+      const newVisible=hexDist(state.tracker.col,state.tracker.row,newHexCol,newHexRow)<=mt.awareness+1;
+      const newMons=state.monsters.map(m=>m.id===activeMon.id?{...m,hexCol:newHexCol,hexRow:newHexRow}:m);
+      const base={...state,monsters:newMons,visible:newVisible,turn:state.turn+1,canMove:true,
+        phase:state.phase==='containment'?'chase':state.phase};
+
+      if(base.turn>=MAX_TURNS)return logH("⏰ Time's up!",{...base,phase:'finished'});
+
+      const inRangeTrp=state.trappers
+        .filter(t=>t.placed&&!t.injured&&hexDist(t.col,t.row,newHexCol,newHexRow)<=1)
+        .map(t=>t.id);
+      if(inRangeTrp.length>0)
+        return logH(`⚔️ ${mt.em} in range! ${inRangeTrp.map(id=>ALL_CHARS[id].name).join(' & ')}`,
+          {...base,phase:'capture_ready',captureReady:inRangeTrp,canMove:false});
+      return logH(`${mt.em} moved.`,base);
+    }
+    default:return state;
+  }
+}
+function logH(msg,s){return{...s,log:[msg,...(s.log||[])].slice(0,14)};}
+
+function Stage2View({G,globalDispatch}){
+  const[hunt,huntDispatch]=useReducer(huntReducer,null,()=>initHunt(G));
+  const{phase,turn,canMove,selectedMover,tracker,trappers,monsters,visible,captureReady,log,caught,fled,grid,regionId,perimeterSet}=hunt;
+  const activeMon=monsters.find(m=>m.alive&&!m.escaped&&!m.escapedMap&&m.hexCol!==null);
+  const mt=activeMon?MONSTER_TYPES[activeMon.type]:null;
+  const driveHexes=new Set(activeMon?inHexRange(tracker.col,tracker.row,2,grid):[]);
+  const trapAuras=new Set(trappers.filter(t=>t.placed).flatMap(t=>inHexRange(t.col,t.row,1,grid)));
+  const phaseColor={setup:'#60a5fa',search:'#4ade80',containment:'#fb923c',chase:'#f87171',capture_ready:'#fbbf24',finished:'#94a3b8'}[phase]||'#60a5fa';
+  const huntMonstersState=monsters.map(m=>({id:m.id,currentNode:m.currentNode,escapedMap:m.escapedMap||(m.currentNode===null)}));
+
+  if(phase==='finished')return(
+    <div>
+      <div style={{color:C.gold,fontSize:'10px',marginBottom:'8px'}}>⚔ STAGE II — FINISHED</div>
+      <div style={{background:C.panel,border:`1px solid ${C.bd}`,padding:'10px',marginBottom:'8px'}}>
+        {caught.map((m,i)=><div key={i} style={{color:C.green,fontSize:'8px',marginBottom:'2px'}}>✓ {MONSTER_TYPES[m.type].em} {MONSTER_TYPES[m.type].name} — captured</div>)}
+        {fled.map((m,i)=><div key={i} style={{color:C.muted,fontSize:'8px',marginBottom:'2px'}}>✗ {MONSTER_TYPES[m.type].em} {MONSTER_TYPES[m.type].name} — escaped</div>)}
+        {caught.length===0&&fled.length===0&&<div style={{color:C.muted,fontSize:'8px'}}>No monsters captured.</div>}
+      </div>
+      <button style={B(C.gold,true)} onClick={()=>globalDispatch({type:'GO_STAGE3',huntResults:{caught,fled,trappers,huntMonstersState}})}>🏠 RETURN TO VILLAGE</button>
+    </div>
+  );
+
+  return(
+    <div>
+      <div style={{display:'flex',justifyContent:'space-between',marginBottom:'6px',alignItems:'center'}}>
+        <span style={{color:C.gold,fontSize:'9px'}}>⚔ STAGE II</span>
+        <span style={{color:phaseColor,fontSize:'8px'}}>{phase.toUpperCase()}</span>
+        <span style={{color:C.muted,fontSize:'7px'}}>Turn {turn}/{MAX_TURNS}</span>
+      </div>
+      <div style={{background:'#0a0a0a',border:`1px solid ${C.bd}`,height:'4px',marginBottom:'6px'}}>
+        <div style={{height:'100%',width:`${(turn/MAX_TURNS)*100}%`,background:turn>15?C.red:turn>10?C.gold:C.green}}/>
+      </div>
+      <div style={{display:'flex',gap:'6px',marginBottom:'6px',fontSize:'7px',background:C.panel,border:`1px solid ${C.bd}`,padding:'5px',flexWrap:'wrap'}}>
+        {monsters.map((m,i)=>(
+          <span key={i} style={{color:m.alive&&!m.escaped&&!m.escapedMap?MONSTER_TYPES[m.type].color:C.muted,textDecoration:m.escaped||m.escapedMap?'line-through':undefined}}>
+            {MONSTER_TYPES[m.type].em}{m.escaped||m.escapedMap?'💨':!m.alive?'✓':'?'}
+          </span>
+        ))}
+        <span style={{color:canMove?C.green:C.red,marginLeft:'auto'}}>{canMove?'🟢 MOVE':'🔴 END TURN'}</span>
+      </div>
+
+      {!['setup','finished','capture_ready'].includes(phase)&&(
+        <div style={{display:'flex',gap:'4px',marginBottom:'6px'}}>
+          {[{id:'aldric'},...trappers].map(c=>{
+            const id=c.id,info=ALL_CHARS[id],trp=trappers.find(t=>t.id===id),isSel=selectedMover===id;
+            return(<div key={id} onClick={()=>!trp?.injured&&huntDispatch({type:'SELECT_MOVER',id})}
+              style={{flex:1,background:isSel?`${info.color}22`:C.panel,border:`2px solid ${isSel?info.color:C.bd}`,padding:'4px',textAlign:'center',cursor:'pointer',opacity:trp?.injured?0.5:1}}>
+              <div style={{fontSize:'13px'}}>{info.em}</div>
+              <div style={{color:isSel?info.color:C.muted,fontSize:'6px'}}>{info.name}</div>
+            </div>);
+          })}
+        </div>
+      )}
+
+      <div style={{background:'#020504',border:'2px solid #1a3a1a',borderRadius:'4px',marginBottom:'6px'}}>
+        <svg width="100%" viewBox="0 0 310 345" style={{display:'block'}}>
+          {Array.from({length:9},(_,col)=>Array.from({length:7},(_,row)=>{
+            const k=hexKey(col,row);
+            if(grid[k])return null;
+            const{x,y}=hexToXY(col,row);
+            return<polygon key={`void-${k}`} points={hexCorners(x,y)} fill="#020504" stroke="#060d06" strokeWidth={0.5}/>;
+          })).flat()}
+          {Object.values(grid).map(({col,row,terrain})=>{
+            const{x,y}=hexToXY(col,row),k=hexKey(col,row),ter=TERRAIN_DEFS[terrain];
+            const isPerim=perimeterSet?.has(k),isTrp=trappers.find(t=>t.placed&&t.col===col&&t.row===row);
+            const inDrive=driveHexes.has(k),inTrap=trapAuras.has(k);
+            const monHere=visible&&activeMon&&activeMon.hexCol===col&&activeMon.hexRow===row;
+            let fill=ter.color,stroke=ter.stroke,sw=1;
+            if(phase==='setup'&&isPerim){stroke='#b8860b';sw=1.5;}
+            if(inDrive){fill='#1e1200';stroke='#fb923c';sw=1.5;}
+            if(inTrap){stroke='#f87171';sw=1.5;}
+            return(
+              <g key={k} style={{cursor:'pointer'}} onClick={()=>{
+                if(phase==='setup'&&isPerim)huntDispatch({type:'PLACE_TRAPPER',col,row});
+                else if(!['setup','finished'].includes(phase))huntDispatch({type:'MOVE_CHARACTER',col,row});
+              }}>
+                <polygon points={hexCorners(x,y)} fill={fill} stroke={stroke} strokeWidth={sw}/>
+                {inDrive&&<polygon points={hexCorners(x,y)} fill="#fb923c18" stroke="none"/>}
+                {inTrap&&<polygon points={hexCorners(x,y)} fill="#f8717112" stroke="none"/>}
+                <text x={x} y={y+3} textAnchor="middle" fontSize="9" style={{pointerEvents:'none',userSelect:'none'}}>{ter.emoji}</text>
+                {isTrp&&<>
+                  <circle cx={x} cy={y} r={HS*0.58} fill={`${ALL_CHARS[isTrp.id].color}22`} stroke={isTrp.injured?C.red:ALL_CHARS[isTrp.id].color} strokeWidth={1.5}/>
+                  <text x={x} y={y+4} textAnchor="middle" fontSize="12" style={{pointerEvents:'none'}}>{ALL_CHARS[isTrp.id].em}</text>
+                </>}
+                {monHere&&mt&&<>
+                  <circle cx={x} cy={y} r={HS*0.65} fill="#ef444428" stroke="#ef4444" strokeWidth={2}/>
+                  <text x={x} y={y+4} textAnchor="middle" fontSize="13" style={{pointerEvents:'none'}}>{mt.em}</text>
+                  <circle cx={x} cy={y} r={HS*(mt.awareness+0.15)} fill="none" stroke="#ef4444" strokeWidth={1} strokeDasharray="4,3" opacity={0.35}/>
+                </>}
+                {tracker.col===col&&tracker.row===row&&<>
+                  <circle cx={x} cy={y} r={HS*0.58} fill="#60a5fa22" stroke="#60a5fa" strokeWidth={2}/>
+                  <text x={x} y={y+4} textAnchor="middle" fontSize="13" style={{pointerEvents:'none'}}>🧭</text>
+                  <circle cx={x} cy={y} r={HS*3.15} fill="none" stroke="#60a5fa" strokeWidth={0.7} strokeDasharray="5,3" opacity={0.4}/>
+                  <circle cx={x} cy={y} r={HS*2.15} fill="none" stroke="#fb923c" strokeWidth={1} strokeDasharray="3,2" opacity={0.65}/>
+                </>}
+              </g>
+            );
+          })}
+        </svg>
+      </div>
+
+      <div style={{display:'flex',gap:'4px',marginBottom:'6px'}}>
+        {trappers.map(trp=>{
+          const ch=ALL_CHARS[trp.id],wpn=WEAPONS[trp.weapon||'net'];
+          const inRng=phase==='capture_ready'&&captureReady.includes(trp.id);
+          const cap=wpn&&mt?Math.round(Math.max(5,(wpn.captureMods[activeMon?.type]||0.10)+(trp.weaponBroken?-0.3:0))*100):0;
+          return(
+            <div key={trp.id} style={{flex:1,background:C.panel,border:`1px solid ${selectedMover===trp.id?ch.color:C.bd}`,padding:'4px',fontSize:'7px'}}>
+              <div style={{color:ch.color}}>{ch.em} {ch.name}</div>
+              {trp.placed?<div style={{color:C.green,fontSize:'6px'}}>📍{trp.lb}</div>:<div style={{color:C.red,fontSize:'6px'}}>Not placed</div>}
+              <div style={{color:C.muted,fontSize:'5px'}}>{wpn?.em}{wpn?.name}</div>
+              {trp.injured&&<div style={{color:C.red,fontSize:'6px'}}>🩹</div>}
+              {trp.weaponBroken&&<div style={{color:C.red,fontSize:'6px'}}>💔</div>}
+              {mt&&<div style={{color:C.muted,fontSize:'6px'}}>{cap}%</div>}
+              {inRng&&<button style={{...B('#fbbf24'),padding:'3px',marginTop:'3px',width:'100%',fontSize:'6px'}} onClick={()=>huntDispatch({type:'ATTEMPT_CAPTURE',trapperId:trp.id})}>⚔️ Attempt</button>}
+            </div>
+          );
+        })}
+      </div>
+
+      <div style={{display:'flex',gap:'4px',marginBottom:'6px'}}>
+        {phase==='setup'&&<button style={B(C.green)} onClick={()=>huntDispatch({type:'BEGIN'})}>▶ BEGIN</button>}
+        {['search','containment','chase'].includes(phase)&&<button style={B('#fb923c')} onClick={()=>huntDispatch({type:'END_TURN'})}>⏭ END TURN</button>}
+        {phase==='capture_ready'&&<button style={B('#94a3b8')} onClick={()=>huntDispatch({type:'SKIP_CAPTURE'})}>⏩ Skip</button>}
+        <button style={B(C.muted)} onClick={()=>globalDispatch({type:'GO_STAGE3',huntResults:{caught,fled,trappers,huntMonstersState}})}>🏠 Abandon</button>
+      </div>
+
+      <div style={{background:'#050d05',border:'1px solid #1a3a1a',padding:'5px',maxHeight:'70px',overflowY:'auto'}}>
+        {log.map((l,i)=><div key={i} style={{color:i===0?'#c8e8c8':'#4a7a4a',marginBottom:'2px',fontSize:'7px',lineHeight:1.8}}>{l}</div>)}
+      </div>
+    </div>
+  );
+}
+
+// ─── STAGE 3 ──────────────────────────────────────────────────────────────────
+function Stage3View({G,dispatch}){
+  const{huntResults}=G;
+  const caught=huntResults?.caught||[],fled=huntResults?.fled||[],trappers=huntResults?.trappers||[];
+  const goldEarned=caught.reduce((s,m)=>s+MONSTER_TYPES[m.type].gold,0);
+  const fameEarned=caught.reduce((s,m)=>s+MONSTER_TYPES[m.type].fame,0)+(caught.length>=2?5:0);
+  const[gold,setGold]=useState(G.gold+goldEarned);
+  const[bought,setBought]=useState([]);
+  const[shopLog,setShopLog]=useState([]);
+  function buyItem(item){
+    if(gold<item.cost){setShopLog(l=>['❌ Not enough gold!',...l]);return;}
+    setGold(g=>g-item.cost);setBought(b=>[...b,item.id]);setShopLog(l=>[`✓ ${item.name} purchased.`,...l]);
+  }
+  return(
+    <div>
+      <div style={{color:C.gold,fontSize:'10px',marginBottom:'8px'}}>🏠 STAGE III — RETURN</div>
+      <div style={{background:C.panel,border:`1px solid ${C.bd}`,padding:'8px',marginBottom:'8px'}}>
+        <div style={{color:C.gold,fontSize:'8px',marginBottom:'6px'}}>RESULTS</div>
+        {caught.map((m,i)=><div key={i} style={{color:C.green,fontSize:'8px',marginBottom:'3px'}}>{MONSTER_TYPES[m.type].em} {MONSTER_TYPES[m.type].name}<span style={{color:C.gold}}> +{MONSTER_TYPES[m.type].gold}💰</span><span style={{color:C.purple}}> +{MONSTER_TYPES[m.type].fame}⭐</span></div>)}
+        {fled.map((m,i)=><div key={i} style={{color:C.muted,fontSize:'8px',marginBottom:'3px',textDecoration:'line-through'}}>{MONSTER_TYPES[m.type].em} {MONSTER_TYPES[m.type].name} — escaped</div>)}
+        {caught.length===0&&<div style={{color:C.muted,fontSize:'8px'}}>No monsters caught.</div>}
+        <div style={{borderTop:`1px solid ${C.bd}`,marginTop:'6px',paddingTop:'6px',display:'flex',gap:'12px',fontSize:'8px'}}>
+          <span style={{color:C.gold}}>💰 +{goldEarned}</span><span style={{color:C.purple}}>⭐ +{fameEarned}</span>
+        </div>
+      </div>
+      <div style={{background:C.panel,border:`1px solid ${C.bd}`,padding:'8px',marginBottom:'8px'}}>
+        <div style={{display:'flex',justifyContent:'space-between',marginBottom:'6px'}}>
+          <span style={{color:C.gold,fontSize:'8px'}}>🏪 SHOP</span>
+          <span style={{color:C.gold,fontSize:'8px'}}>💰 {gold}</span>
+        </div>
+        <div style={{display:'flex',flexWrap:'wrap',gap:'4px'}}>
+          {SHOP_ITEMS.map(item=>{
+            const canAfford=gold>=item.cost&&!bought.includes(item.id),wpn=item.weaponId?WEAPONS[item.weaponId]:null;
+            return(<div key={item.id} style={{background:'#080e08',border:`1px solid ${canAfford?C.bd:'#111'}`,padding:'5px',flex:'1',minWidth:'70px',opacity:canAfford?1:0.5}}>
+              <div style={{fontSize:'13px',textAlign:'center'}}>{item.em}</div>
+              <div style={{fontSize:'6px',color:C.text}}>{item.name}</div>
+              {wpn&&<div style={{fontSize:'5px',color:C.muted,marginTop:'2px'}}>{Object.entries(wpn.captureMods).map(([t,v])=>`${MONSTER_TYPES[t].em}${Math.round(v*100)}%`).join(' ')}</div>}
+              <button style={{...B(canAfford?C.gold:C.muted),padding:'3px',marginTop:'4px',width:'100%',fontSize:'6px'}} onClick={()=>canAfford&&buyItem(item)}>💰{item.cost}</button>
+            </div>);
+          })}
+        </div>
+        {shopLog.slice(0,1).map((l,i)=><div key={i} style={{fontSize:'7px',color:C.text,marginTop:'4px'}}>{l}</div>)}
+      </div>
+      {trappers.length>0&&(
+        <div style={{background:C.panel,border:`1px solid ${C.bd}`,padding:'8px',marginBottom:'8px'}}>
+          <div style={{color:C.muted,fontSize:'7px',marginBottom:'4px'}}>TRAPPER STATUS</div>
+          <div style={{display:'flex',gap:'6px'}}>
+            {trappers.map(trp=>{
+              const info=ALL_CHARS[trp.id],wpn=WEAPONS[trp.weapon||'net'],newWpn=SHOP_ITEMS.find(i=>i.charId===trp.id&&bought.includes(i.id));
+              return(<div key={trp.id} style={{flex:1,background:C.bg,border:`1px solid ${C.bd}`,padding:'5px',fontSize:'6px'}}>
+                <div style={{color:info.color,fontSize:'8px'}}>{info.em} {info.name}</div>
+                <div style={{color:C.muted}}>Weapon: {newWpn?WEAPONS[newWpn.weaponId]?.em+WEAPONS[newWpn.weaponId]?.name:wpn?.em+wpn?.name}</div>
+                {trp.injured&&!bought.includes('heal')&&<div style={{color:C.red}}>🩹</div>}
+                {trp.weaponBroken&&!bought.includes('repair')&&<div style={{color:C.red}}>💔</div>}
+                {bought.includes('heal')&&trp.injured&&<div style={{color:C.green}}>💊 Healed</div>}
+                {bought.includes('repair')&&trp.weaponBroken&&<div style={{color:C.green}}>🔧 Repaired</div>}
+              </div>);
+            })}
+          </div>
+        </div>
+      )}
+      <button style={B(C.green,true)} onClick={()=>dispatch({type:'FINISH_STAGE3',goldSpent:G.gold+goldEarned-gold,goldEarned,fameEarned,bought,trapperResults:trappers})}>
+        ▶ CONTINUE — NIGHT PASSES
+      </button>
+    </div>
+  );
+}
+
+// ─── KING ENDING ──────────────────────────────────────────────────────────────
+function KingEnding({G,dispatch}){
+  return(
+    <div style={{textAlign:'center',padding:'20px 10px'}}>
+      <div style={{fontSize:'32px',marginBottom:'12px'}}>👑</div>
+      <div style={{color:C.gold,fontSize:'10px',letterSpacing:'3px',marginBottom:'12px'}}>THE KING'S MESSENGER</div>
+      <div style={{background:C.panel,border:`2px solid ${C.gold}`,padding:'12px',marginBottom:'12px',fontSize:'8px',color:C.text,lineHeight:2.2,textAlign:'left'}}>
+        <p>"Hunter, your fame has reached King Aldenmere."</p>
+        <p>"Something stirs deep in the Great Forest."</p>
+        <p style={{color:C.gold}}>"Will you answer the call?"</p>
+      </div>
+      <div style={{color:C.purple,fontSize:'8px',marginBottom:'16px'}}>★ DEMO COMPLETE ★</div>
+      <button style={B(C.gold,true)} onClick={()=>dispatch({type:'RESTART'})}>↺ New Game</button>
+    </div>
+  );
+}
+
+// ─── GLOBAL REDUCER ───────────────────────────────────────────────────────────
+function globalReducer(G,action){
+  switch(action.type){
+    case 'RESTART':return globalInit();
+    case 'SELECT_REGION':return{...G,selectedRegion:action.id};
+    case 'RECRUIT':{
+      const ch=ALL_CHARS[action.id];
+      if(!ch||G.fame<ch.fameReq)return G;
+      return{...G,roster:{...G.roster,[action.id]:{id:action.id,xp:0,injured:false,weapon:ch.defaultWeapon||null,weaponBroken:false}}};
+    }
+    case 'GO_WORLD':return{...G,view:'world'};
+    case 'GO_STAGE1':return{...G,view:'stage1'};
+    case 'GO_STAGE2':return{...G,view:'stage2',selectedRegion:action.regionId||G.selectedRegion};
+    case 'GO_STAGE3':return{...G,view:'stage3',huntResults:action.huntResults};
+    case 'FINISH_STAGE3':{
+      const{goldEarned,fameEarned,bought,trapperResults}=action;
+      const newGold=G.gold+goldEarned-(action.goldSpent||0),newFame=G.fame+fameEarned;
+      let newRoster={...G.roster};
+      Object.keys(newRoster).forEach(id=>{newRoster[id]={...newRoster[id],xp:(newRoster[id].xp||0)+10};});
+      (trapperResults||[]).forEach(trp=>{
+        if(!newRoster[trp.id])return;
+        newRoster[trp.id]={...newRoster[trp.id],
+          injured:bought.includes('heal')?false:trp.injured,
+          weaponBroken:bought.includes('repair')?false:trp.weaponBroken};
+      });
+      SHOP_ITEMS.forEach(item=>{
+        if(item.charId&&item.weaponId&&bought.includes(item.id)&&newRoster[item.charId])
+          newRoster[item.charId]={...newRoster[item.charId],weapon:item.weaponId,weaponBroken:false};
+      });
+      const caughtIds=new Set((G.huntResults?.caught||[]).map(m=>m.id));
+      const huntMap={};
+      (G.huntResults?.huntMonstersState||[]).forEach(hm=>{huntMap[hm.id]=hm;});
+      let newMonsters=G.monsters
+        .filter(m=>!caughtIds.has(m.id))
+        .map(m=>{const hm=huntMap[m.id];return hm?{...m,currentNode:hm.currentNode,escapedMap:hm.escapedMap}:m;})
+        .map(m=>nightlyMoveMonster(m));
+      if(newFame>=G.fameTarget)return{...G,view:'king_ending',gold:newGold,fame:newFame,roster:newRoster,monsters:newMonsters,huntResults:null};
+      return{...G,view:'world',gold:newGold,fame:newFame,roster:newRoster,monsters:newMonsters,huntResults:null,selectedRegion:null};
+    }
+    default:return G;
+  }
+}
+
+// ─── APP ──────────────────────────────────────────────────────────────────────
+export default function App(){
+  const[G,dispatch]=useReducer(globalReducer,null,globalInit);
+  return(
+    <div style={{background:C.bg,minHeight:'100vh',color:C.text,fontFamily:"'Press Start 2P',monospace",padding:'10px',maxWidth:'480px',margin:'0 auto'}}>
+      <style>{FONT}</style>
+      {G.view==='world'      &&<WorldMap   G={G} dispatch={dispatch}/>}
+      {G.view==='stage1'     &&<Stage1View G={G} dispatch={dispatch}/>}
+      {G.view==='stage2'     &&<Stage2View G={G} globalDispatch={dispatch}/>}
+      {G.view==='stage3'     &&<Stage3View G={G} dispatch={dispatch}/>}
+      {G.view==='king_ending'&&<KingEnding G={G} dispatch={dispatch}/>}
+    </div>
+  );
+}
